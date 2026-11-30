@@ -1,12 +1,8 @@
 import unittest
 from unittest import mock
 
-import sys
 
-if sys.version_info < (3, 10):
-    from importlib_metadata import EntryPoints
-else:
-    from importlib.metadata import EntryPoints
+from importlib.metadata import EntryPoints
 
 from ofxstatement import plugin
 
