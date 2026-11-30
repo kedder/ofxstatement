@@ -15,7 +15,6 @@ from importlib.metadata import version
 from ofxstatement import ui, configuration, plugin, ofx, exceptions
 from typing import Optional, TextIO, Generator
 
-
 log = logging.getLogger(__name__)
 
 
