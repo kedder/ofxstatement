@@ -5,12 +5,8 @@ Plugins are objects that configures and coordinates conversion machinery.
 
 from typing import List, Tuple, Type
 from collections.abc import MutableMapping
-import sys
 
-if sys.version_info < (3, 10):
-    from importlib_metadata import entry_points
-else:
-    from importlib.metadata import entry_points
+from importlib.metadata import entry_points
 
 from ofxstatement.ui import UI
 from ofxstatement.parser import AbstractStatementParser
