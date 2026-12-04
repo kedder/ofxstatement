@@ -4,7 +4,11 @@ Changes
 0.9.4 (unreleased)
 ==================
 
-- Nothing changed yet.
+- Credit card statements: a plugin sets ``Statement.credit_card = True`` to have
+  the statement written as ``CCSTMTRS`` (``CREDITCARDMSGSRSV1``) with
+  ``CCACCTFROM``. ``Statement.fi_org`` and ``fi_id`` write the financial
+  institution (``FI``) in the signon response. Statements that set neither are
+  written as before.
 
 
 0.9.3 (2025-09-10)

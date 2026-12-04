@@ -166,3 +166,107 @@ class OfxWriterTest(TestCase):
         ]
 
         assert xml.split("\r\n") == expected
+
+
+class CreditCardTest(TestCase):
+    def _statement(self) -> Statement:
+        statement = Statement("BID", "CARD1", "EUR")
+        statement.credit_card = True
+        statement.start_date = datetime(2021, 1, 1)
+        statement.end_date = datetime(2021, 1, 31)
+        statement.end_balance = Decimal("-24.50")
+        statement.lines.append(
+            StatementLine("1", datetime(2021, 1, 2), "memo", Decimal("-24.50"))
+        )
+        return statement
+
+    def _xml(self, statement: Statement) -> str:
+        writer = ofx.OfxWriter(statement)
+        writer.genTime = datetime(2021, 2, 1)
+        return writer.toxml()
+
+    def test_card_statement_is_written_as_ccstmtrs(self) -> None:
+        xml = self._xml(self._statement())
+        self.assertIn(
+            "<CREDITCARDMSGSRSV1><CCSTMTTRNRS><TRNUID>0</TRNUID>"
+            "<STATUS><CODE>0</CODE><SEVERITY>INFO</SEVERITY></STATUS>"
+            "<CCSTMTRS><CURDEF>EUR</CURDEF>"
+            "<CCACCTFROM><ACCTID>CARD1</ACCTID></CCACCTFROM>"
+            "<BANKTRANLIST><DTSTART>20210101</DTSTART><DTEND>20210131</DTEND>",
+            xml,
+        )
+        self.assertIn(
+            "<LEDGERBAL><BALAMT>-24.50</BALAMT><DTASOF>20210131000000</DTASOF>"
+            "</LEDGERBAL></CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>",
+            xml,
+        )
+        self.assertNotIn("BANKMSGSRSV1", xml)
+        self.assertNotIn("BANKID", xml)
+        self.assertNotIn("ACCTTYPE", xml)
+
+    def test_bank_statement_is_unchanged(self) -> None:
+        statement = self._statement()
+        statement.credit_card = False
+        xml = self._xml(statement)
+        self.assertIn("<BANKMSGSRSV1><STMTTRNRS>", xml)
+        self.assertIn(
+            "<BANKACCTFROM><BANKID>BID</BANKID><ACCTID>CARD1</ACCTID>"
+            "<ACCTTYPE>CHECKING</ACCTTYPE></BANKACCTFROM>",
+            xml,
+        )
+        self.assertNotIn("CREDITCARDMSGSRSV1", xml)
+
+    def test_fi_is_written_in_signon(self) -> None:
+        statement = self._statement()
+        statement.fi_org = "Example Card Issuer"
+        statement.fi_id = "1234"
+        self.assertIn(
+            "<LANGUAGE>ENG</LANGUAGE><FI><ORG>Example Card Issuer</ORG>"
+            "<FID>1234</FID></FI></SONRS>",
+            self._xml(statement),
+        )
+
+    def test_fi_without_fid(self) -> None:
+        statement = self._statement()
+        statement.fi_org = "Example Card Issuer"
+        self.assertIn(
+            "<FI><ORG>Example Card Issuer</ORG></FI></SONRS>", self._xml(statement)
+        )
+
+    def test_no_fi_by_default(self) -> None:
+        self.assertNotIn("<FI>", self._xml(self._statement()))
+
+    def test_card_statement_without_transactions_is_written(self) -> None:
+        statement = self._statement()
+        statement.lines = []
+        statement.end_balance = Decimal("0.00")
+        xml = self._xml(statement)
+        self.assertIn(
+            "<CCACCTFROM><ACCTID>CARD1</ACCTID></CCACCTFROM>"
+            "<BANKTRANLIST><DTSTART>20210101</DTSTART><DTEND>20210131</DTEND>"
+            "</BANKTRANLIST><LEDGERBAL><BALAMT>0.00</BALAMT>",
+            xml,
+        )
+
+    def test_bank_statement_without_transactions_is_still_skipped(self) -> None:
+        statement = self._statement()
+        statement.credit_card = False
+        statement.lines = []
+        self.assertNotIn("BANKMSGSRSV1", self._xml(statement))
+
+    def test_card_statement_without_transactions_or_period(self) -> None:
+        statement = self._statement()
+        statement.lines = []
+        statement.start_date = None
+        xml = self._xml(statement)
+        self.assertIn("<CCACCTFROM><ACCTID>CARD1</ACCTID></CCACCTFROM><LEDGERBAL>", xml)
+        self.assertNotIn("BANKTRANLIST", xml)
+
+    def test_card_statement_without_transactions_or_balance_is_skipped(
+        self,
+    ) -> None:
+        for field in ("end_balance", "end_date"):
+            statement = self._statement()
+            statement.lines = []
+            setattr(statement, field, None)
+            self.assertNotIn("CREDITCARDMSGSRSV1", self._xml(statement), field)

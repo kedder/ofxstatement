@@ -96,6 +96,14 @@ class Statement(Printable):
     account_id: Optional[str] = None
     # Type of account, must be one of ACCOUNT_TYPE
     account_type: Optional[str] = None
+    # A credit card statement: written as CCSTMTRS, where the card account is
+    # identified by account_id alone (bank_id, branch_id and account_type are
+    # not written).
+    credit_card: bool = False
+    # The financial institution, written as FI/ORG and FI/FID in the signon
+    # response when fi_org is set. Identifies a card's issuer.
+    fi_org: Optional[str] = None
+    fi_id: Optional[str] = None
 
     start_balance: Optional[D] = None
     start_date: Optional[datetime] = None
