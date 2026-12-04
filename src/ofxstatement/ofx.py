@@ -348,11 +348,15 @@ class OfxWriter(object):
             self.buildText(tag, "", skipEmpty)
         else:
             utc_offset = dt.utcoffset()
+            # A zone may only follow a full time (fields are omitted from the
+            # right), so an aware datetime is never shortened, even when its
+            # offset is zero.
+            aware = utc_offset is not None
 
             format = "%Y%m%d"
-            if dt.time() != time.min or utc_offset or not omitEmptyTime:
+            if dt.time() != time.min or aware or not omitEmptyTime:
                 format += "%H%M%S"
-            if dt.microsecond or utc_offset:
+            if dt.microsecond or aware:
                 format += f".{(dt.microsecond // 1000):03d}"
             if utc_offset is not None:
                 format += f"[{utc_offset.total_seconds() / 3600}]"
