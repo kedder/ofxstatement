@@ -97,6 +97,15 @@ def make_args_parser() -> argparse.ArgumentParser:
         default=False,
         help="produce pretty xml with nested tags properly indented.",
     )
+    parser_convert.add_argument(
+        "--exact-amounts",
+        action="store_true",
+        default=False,
+        help=(
+            "write amounts with all their decimals instead of rounding them "
+            "to their field's precision (2 for cash amounts)."
+        ),
+    )
     parser_convert.add_argument("input", help="input file to process")
     parser_convert.add_argument(
         "output",
@@ -200,7 +209,9 @@ def convert(args: argparse.Namespace) -> int:
     # Build and encode the whole document before opening the output, so a
     # failure while building or encoding it never truncates an existing file.
     try:
-        writer = ofx.OfxWriter(statement)
+        # getattr: callers that build their own namespace may not set it.
+        exact = getattr(args, "exact_amounts", False) is True
+        writer = ofx.OfxWriter(statement, exact_amounts=exact)
         xml = writer.toxml(pretty=args.pretty, encoding=encoding)
         if args.output and args.output != "-":
             # A file is written in the configured encoding (stdout uses its own).

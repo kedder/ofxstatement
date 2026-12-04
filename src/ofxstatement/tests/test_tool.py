@@ -6,6 +6,7 @@ import io
 import logging
 import logging.handlers
 import shutil
+import decimal
 from typing import Dict
 from unittest import mock
 
@@ -127,6 +128,88 @@ class ToolTests(unittest.TestCase):
         with open(outputfname) as f:
             self.assertEqual(f.read(), "previous output")
         self.assertIn("ERROR: Cannot write OFX:", self.log.getvalue())
+
+    def _convert_amount(self, amount: str, exact_amounts: bool) -> int:
+        inputfname = os.path.join(self.tmpdir, "input")
+        self.outputfname = os.path.join(self.tmpdir, "output")
+        with open(self.outputfname, "w") as f:
+            f.write("previous output")
+        args = mock.Mock(
+            type="test",
+            input=inputfname,
+            output=self.outputfname,
+            pretty=False,
+            exact_amounts=exact_amounts,
+        )
+
+        stmt = statement.Statement("BID", "ACCID", "EUR")
+        stmt.lines.append(
+            statement.StatementLine("1", None, "memo", decimal.Decimal(amount))
+        )
+        parser = mock.Mock()
+        parser.parse.return_value = stmt
+
+        sample_plugin = mock.Mock()
+        sample_plugin.get_parser.return_value = parser
+
+        noconfigpatch = mock.patch("ofxstatement.configuration.read", return_value=None)
+        pluginpatch = mock.patch(
+            "ofxstatement.plugin.get_plugin", return_value=sample_plugin
+        )
+        with noconfigpatch, pluginpatch:
+            return tool.convert(args)
+
+    def _output(self) -> str:
+        with open(self.outputfname) as f:
+            return f.read()
+
+    def test_convert_exact_amounts(self) -> None:
+        self.assertEqual(self._convert_amount("-1.005", exact_amounts=True), 0)
+        self.assertIn("<TRNAMT>-1.005</TRNAMT>", self._output())
+
+    def test_convert_rounds_by_default(self) -> None:
+        self.assertEqual(self._convert_amount("-1.005", exact_amounts=False), 0)
+        self.assertIn("<TRNAMT>-1.00</TRNAMT>", self._output())
+
+    def test_convert_unwritable_exact_amount_keeps_output(self) -> None:
+        self.assertEqual(self._convert_amount("1e-31", exact_amounts=True), 1)
+        self.assertEqual(self._output(), "previous output")
+        self.assertIn("TRNAMT", self.log.getvalue())
+
+    def test_convert_without_exact_amounts_attribute_rounds(self) -> None:
+        import argparse
+
+        inputfname = os.path.join(self.tmpdir, "input")
+        outputfname = os.path.join(self.tmpdir, "output")
+        args = argparse.Namespace(
+            type="test",
+            input=inputfname,
+            output=outputfname,
+            pretty=False,
+            config=None,
+        )
+        stmt = statement.Statement("BID", "ACCID", "EUR")
+        stmt.lines.append(
+            statement.StatementLine("1", None, "memo", decimal.Decimal("-1.005"))
+        )
+        parser = mock.Mock()
+        parser.parse.return_value = stmt
+        sample_plugin = mock.Mock()
+        sample_plugin.get_parser.return_value = parser
+        with (
+            mock.patch("ofxstatement.configuration.read", return_value=None),
+            mock.patch("ofxstatement.plugin.get_plugin", return_value=sample_plugin),
+        ):
+            self.assertEqual(tool.convert(args), 0)
+        with open(outputfname) as f:
+            self.assertIn("<TRNAMT>-1.00</TRNAMT>", f.read())
+
+    def test_exact_amounts_flag_parses(self) -> None:
+        parser = tool.make_args_parser()
+        args = parser.parse_args(["convert", "-t", "x", "--exact-amounts", "i", "o"])
+        self.assertTrue(args.exact_amounts)
+        args = parser.parse_args(["convert", "-t", "x", "i", "o"])
+        self.assertFalse(args.exact_amounts)
 
     def test_convert_parseerror(self) -> None:
         inputfname = os.path.join(self.tmpdir, "input")

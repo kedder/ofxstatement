@@ -7,6 +7,10 @@ Changes
 - ``convert`` builds and encodes the OFX document before opening the output
   file, so a failure while building or encoding it no longer truncates an
   existing file.
+- New ``convert`` option ``--exact-amounts``: amounts with more decimals than
+  their field's precision are written in full instead of rounded; an amount
+  that does not fit OFX's 32 characters fails the conversion. Off by default;
+  whole-cent amounts are written as before.
 
 
 0.9.3 (2025-09-10)
