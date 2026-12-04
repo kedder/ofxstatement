@@ -4,7 +4,9 @@ Changes
 0.9.4 (unreleased)
 ==================
 
-- Nothing changed yet.
+- ``convert`` builds and encodes the OFX document before opening the output
+  file, so a failure while building or encoding it no longer truncates an
+  existing file.
 
 
 0.9.3 (2025-09-10)

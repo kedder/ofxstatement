@@ -197,9 +197,19 @@ def convert(args: argparse.Namespace) -> int:
         return 2  # Validation error
 
     encoding = settings.get("encoding", "utf-8")
-    with smart_open(args.output, encoding) as out:
+    # Build and encode the whole document before opening the output, so a
+    # failure while building or encoding it never truncates an existing file.
+    try:
         writer = ofx.OfxWriter(statement)
-        out.write(writer.toxml(pretty=args.pretty, encoding=encoding))
+        xml = writer.toxml(pretty=args.pretty, encoding=encoding)
+        if args.output and args.output != "-":
+            # A file is written in the configured encoding (stdout uses its own).
+            xml.encode(encoding)  # UnicodeEncodeError is a ValueError
+    except (ValueError, LookupError) as e:
+        log.error("Cannot write OFX: %s" % e)
+        return 1  # error
+    with smart_open(args.output, encoding) as out:
+        out.write(xml)
 
     n_lines = len(statement.lines)
     n_invest_lines = len(statement.invest_lines)
