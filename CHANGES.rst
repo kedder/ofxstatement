@@ -4,7 +4,9 @@ Changes
 0.9.4 (unreleased)
 ==================
 
-- Nothing changed yet.
+- Fix: ``CURRENCY`` and ``ORIGCURRENCY`` now write ``CURRATE`` before ``CURSYM``,
+  the order OFX defines; parsers that validate the order (e.g. libofx) dropped
+  the rate.
 
 
 0.9.3 (2025-09-10)

@@ -70,8 +70,8 @@ NEWFILEUID:NONE
                             <CURSYM>USD</CURSYM>
                         </CURRENCY>
                         <ORIGCURRENCY>
-                            <CURSYM>EUR</CURSYM>
                             <CURRATE>3.4543</CURRATE>
+                            <CURSYM>EUR</CURSYM>
                         </ORIGCURRENCY>
                     </STMTTRN>
                 </BANKTRANLIST>

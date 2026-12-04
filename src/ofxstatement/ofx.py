@@ -158,9 +158,10 @@ class OfxWriter(object):
         tb.end("STMTTRN")
 
     def buildCurrency(self, tag: str, currency: Currency) -> None:
+        # OFX defines the aggregate as (CURRATE, CURSYM).
         self.tb.start(tag, {})
-        self.buildText("CURSYM", currency.symbol)
         self.buildAmount("CURRATE", currency.rate, precision=4)
+        self.buildText("CURSYM", currency.symbol)
         self.tb.end(tag)
 
     def buildInvestTransactionList(self) -> None:
