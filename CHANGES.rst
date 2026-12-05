@@ -1,7 +1,7 @@
 Changes
 -------
 
-0.9.4 (unreleased)
+0.9.4 (2026-12-05)
 ==================
 
 - Python 3.11 or newer is now required (#397)
