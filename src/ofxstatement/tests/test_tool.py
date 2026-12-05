@@ -67,6 +67,86 @@ class ToolTests(unittest.TestCase):
             ["INFO: Conversion completed: (0 lines, 0 invest-lines) %s" % inputfname],
         )
 
+    def test_convert_write_error_keeps_existing_output(self) -> None:
+        inputfname = os.path.join(self.tmpdir, "input")
+        outputfname = os.path.join(self.tmpdir, "output")
+        with open(outputfname, "w") as f:
+            f.write("previous output")
+        args = mock.Mock(type="test", input=inputfname, output=outputfname)
+
+        parser = mock.Mock()
+        parser.parse.return_value = statement.Statement()
+
+        sample_plugin = mock.Mock()
+        sample_plugin.get_parser.return_value = parser
+
+        noconfigpatch = mock.patch("ofxstatement.configuration.read", return_value=None)
+        pluginpatch = mock.patch(
+            "ofxstatement.plugin.get_plugin", return_value=sample_plugin
+        )
+        writerpatch = mock.patch(
+            "ofxstatement.ofx.OfxWriter.toxml", side_effect=ValueError("bad value")
+        )
+
+        with noconfigpatch, pluginpatch, writerpatch:
+            ret = tool.convert(args)
+
+        self.assertEqual(ret, 1)
+        with open(outputfname) as f:
+            self.assertEqual(f.read(), "previous output")
+        self.assertEqual(
+            self.log.getvalue().splitlines(), ["ERROR: Cannot write OFX: bad value"]
+        )
+
+    def test_convert_encoding_error_keeps_existing_output(self) -> None:
+        inputfname = os.path.join(self.tmpdir, "input")
+        outputfname = os.path.join(self.tmpdir, "output")
+        with open(outputfname, "w") as f:
+            f.write("previous output")
+        args = mock.Mock(type="test", input=inputfname, output=outputfname)
+
+        stmt = statement.Statement("BID", "ACCID", "EUR")
+        line = statement.StatementLine("1", None, "\u20bf memo", None)
+        stmt.lines.append(line)
+        parser = mock.Mock()
+        parser.parse.return_value = stmt
+
+        sample_plugin = mock.Mock()
+        sample_plugin.get_parser.return_value = parser
+
+        config = {"test": {"plugin": "sample", "encoding": "cp1252"}}
+        configpatch = mock.patch("ofxstatement.configuration.read", return_value=config)
+        pluginpatch = mock.patch(
+            "ofxstatement.plugin.get_plugin", return_value=sample_plugin
+        )
+
+        with configpatch, pluginpatch:
+            ret = tool.convert(args)
+
+        self.assertEqual(ret, 1)
+        with open(outputfname) as f:
+            self.assertEqual(f.read(), "previous output")
+        self.assertIn("ERROR: Cannot write OFX:", self.log.getvalue())
+
+    def test_convert_to_stdout(self) -> None:
+        args = mock.Mock(
+            type="test", input=os.path.join(self.tmpdir, "input"), output="-"
+        )
+        parser = mock.Mock()
+        parser.parse.return_value = statement.Statement()
+        sample_plugin = mock.Mock()
+        sample_plugin.get_parser.return_value = parser
+        stdout = io.StringIO()
+        with (
+            mock.patch("ofxstatement.configuration.read", return_value=None),
+            mock.patch("ofxstatement.plugin.get_plugin", return_value=sample_plugin),
+            mock.patch("sys.stdout", stdout),
+        ):
+            ret = tool.convert(args)
+        self.assertEqual(ret, 0)
+        self.assertIn("<OFX>", stdout.getvalue())
+        self.assertEqual(os.listdir(self.tmpdir), [])
+
     def test_convert_parseerror(self) -> None:
         inputfname = os.path.join(self.tmpdir, "input")
         outputfname = os.path.join(self.tmpdir, "output")
