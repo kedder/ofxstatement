@@ -206,6 +206,33 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(self._output(), "previous output")
         self.assertIn("TRNAMT", self.log.getvalue())
 
+    def test_convert_bad_source_date_epoch_keeps_output(self) -> None:
+        inputfname = os.path.join(self.tmpdir, "input")
+        outputfname = os.path.join(self.tmpdir, "output")
+        with open(outputfname, "w") as f:
+            f.write("previous output")
+        args = _convert_args(inputfname, outputfname)
+
+        parser = mock.Mock()
+        parser.parse.return_value = statement.Statement()
+
+        sample_plugin = mock.Mock()
+        sample_plugin.get_parser.return_value = parser
+
+        noconfigpatch = mock.patch("ofxstatement.configuration.read", return_value=None)
+        pluginpatch = mock.patch(
+            "ofxstatement.plugin.get_plugin", return_value=sample_plugin
+        )
+        envpatch = mock.patch.dict(os.environ, {"SOURCE_DATE_EPOCH": "yesterday"})
+
+        with noconfigpatch, pluginpatch, envpatch:
+            ret = tool.convert(args)
+
+        self.assertEqual(ret, 1)
+        with open(outputfname) as f:
+            self.assertEqual(f.read(), "previous output")
+        self.assertIn("SOURCE_DATE_EPOCH", self.log.getvalue())
+
     def test_convert_to_stdout(self) -> None:
         args = _convert_args(os.path.join(self.tmpdir, "input"), "-")
         parser = mock.Mock()

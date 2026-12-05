@@ -1,3 +1,4 @@
+import os
 from unittest import TestCase, mock
 import xml.dom.minidom
 from decimal import Decimal
@@ -267,6 +268,51 @@ class ExactAmountsTest(TestCase):
             )
             with self.assertRaises(ValueError, msg=value):
                 ofx.OfxWriter(statement, exact_amounts=True).toxml()
+
+
+class GenerationTimeTest(TestCase):
+    def _statement(self) -> Statement:
+        statement = Statement("BID", "ACCID", "EUR")
+        statement.lines.append(
+            StatementLine("1", datetime(2021, 1, 2), "memo", Decimal("1.00"))
+        )
+        return statement
+
+    def test_source_date_epoch_sets_dtserver(self) -> None:
+        with mock.patch.dict("os.environ", {"SOURCE_DATE_EPOCH": "1609459200"}):
+            xml = ofx.OfxWriter(self._statement()).toxml()
+        self.assertIn("<DTSERVER>20210101000000</DTSERVER>", xml)
+
+    def test_source_date_epoch_makes_output_reproducible(self) -> None:
+        with mock.patch.dict("os.environ", {"SOURCE_DATE_EPOCH": "1609459200"}):
+            first = ofx.OfxWriter(self._statement()).toxml()
+            second = ofx.OfxWriter(self._statement()).toxml()
+        self.assertEqual(first, second)
+
+    def test_without_source_date_epoch_dtserver_is_now(self) -> None:
+        env = dict(os.environ)
+        env.pop("SOURCE_DATE_EPOCH", None)
+        with mock.patch.dict("os.environ", env, clear=True):
+            before = datetime.now().replace(microsecond=0)
+            writer = ofx.OfxWriter(self._statement())
+            after = datetime.now()
+        self.assertTrue(before <= writer.genTime <= after)
+
+    def test_malformed_source_date_epoch_is_an_error(self) -> None:
+        for value in (
+            "",
+            "abc",
+            "-1",
+            "+5",
+            " 12",
+            "1_000",
+            "1.5",
+            "\uff11\uff12",
+            "99999999999999999999",
+        ):
+            with mock.patch.dict("os.environ", {"SOURCE_DATE_EPOCH": value}):
+                with self.assertRaises(ValueError, msg=value):
+                    ofx.OfxWriter(self._statement())
 
 
 class DateTimeFormatTest(TestCase):

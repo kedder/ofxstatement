@@ -1,7 +1,8 @@
 import codecs
 import logging
+import os
 from typing import Optional, Union
-from datetime import datetime, date, time
+from datetime import datetime, date, time, timedelta
 from decimal import Decimal
 
 from xml.etree import ElementTree as etree
@@ -21,6 +22,31 @@ log = logging.getLogger(__name__)
 MAX_AMOUNT_LENGTH = 32
 
 
+def generation_time() -> datetime:
+    """The time written as DTSERVER.
+
+    The current time, unless SOURCE_DATE_EPOCH is set
+    (https://reproducible-builds.org/specs/source-date-epoch/): then that
+    timestamp, in UTC, so converting the same input twice gives the same bytes.
+    """
+    epoch = os.environ.get("SOURCE_DATE_EPOCH")
+    if epoch is None:
+        return datetime.now()
+    try:
+        # The spec's format is that of `date +%s`: ASCII digits only. int()
+        # alone would also take "1_000", " 12", "+5" or non-ASCII digits.
+        if not (epoch.isascii() and epoch.isdigit()):
+            raise ValueError
+        seconds = int(epoch)
+        # Not fromtimestamp(): that is limited by the platform's time_t.
+        return datetime(1970, 1, 1) + timedelta(seconds=seconds)
+    except (ValueError, OverflowError):
+        raise ValueError(
+            "SOURCE_DATE_EPOCH must be a non-negative integer number of seconds, "
+            "got %r" % epoch
+        ) from None
+
+
 class OfxWriter(object):
     def __init__(self, statement: Statement, exact_amounts: bool = False) -> None:
         self.statement = statement
@@ -30,7 +56,7 @@ class OfxWriter(object):
         # the first amount that rounding changes is reported once.
         self.exact_amounts = exact_amounts
         self._rounding_reported = False
-        self.genTime = datetime.now()
+        self.genTime = generation_time()
         self.tb = etree.TreeBuilder()
         self.default_float_precision = 2
         self.invest_transactions_float_precision = 5
