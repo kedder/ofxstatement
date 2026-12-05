@@ -4,9 +4,7 @@ Changes
 0.9.4 (unreleased)
 ==================
 
-- Fix: a timezone-aware datetime at midnight UTC was written as a bare date
-  followed by a zone (``20210101[0.0]``), which OFX does not allow; it is now
-  written with its time (``20210101000000.000[0.0]``).
+- Nothing changed yet.
 
 
 0.9.3 (2025-09-10)
