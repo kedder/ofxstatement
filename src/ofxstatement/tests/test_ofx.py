@@ -5,7 +5,16 @@ from decimal import Decimal
 
 from datetime import datetime, timezone, timedelta
 
-from ofxstatement.statement import Statement, StatementLine, BankAccount, Currency
+from ofxstatement.statement import (
+    ACCOUNT_TYPE,
+    CREDIT_CARD_ACCOUNT_TYPE,
+    BankAccount,
+    Currency,
+    InvestStatementLine,
+    Statement,
+    StatementLine,
+    recalculate_balance,
+)
 from ofxstatement import ofx
 
 SIMPLE_OFX = """
@@ -167,6 +176,160 @@ class OfxWriterTest(TestCase):
         ]
 
         assert xml.split("\r\n") == expected
+
+
+class CreditCardTest(TestCase):
+    def _statement(self) -> Statement:
+        statement = Statement("BID", "CARD1", "EUR")
+        statement.account_type = CREDIT_CARD_ACCOUNT_TYPE
+        statement.start_date = datetime(2021, 1, 1)
+        statement.end_date = datetime(2021, 1, 31)
+        statement.end_balance = Decimal("-24.50")
+        statement.lines.append(
+            StatementLine("1", datetime(2021, 1, 2), "memo", Decimal("-24.50"))
+        )
+        return statement
+
+    def _xml(self, statement: Statement) -> str:
+        writer = ofx.OfxWriter(statement)
+        writer.genTime = datetime(2021, 2, 1)
+        return writer.toxml()
+
+    def test_card_statement_is_written_as_ccstmtrs(self) -> None:
+        xml = self._xml(self._statement())
+        self.assertIn(
+            "<CREDITCARDMSGSRSV1><CCSTMTTRNRS><TRNUID>0</TRNUID>"
+            "<STATUS><CODE>0</CODE><SEVERITY>INFO</SEVERITY></STATUS>"
+            "<CCSTMTRS><CURDEF>EUR</CURDEF>"
+            "<CCACCTFROM><ACCTID>CARD1</ACCTID></CCACCTFROM>"
+            "<BANKTRANLIST><DTSTART>20210101</DTSTART><DTEND>20210131</DTEND>",
+            xml,
+        )
+        self.assertIn(
+            "<LEDGERBAL><BALAMT>-24.50</BALAMT><DTASOF>20210131000000</DTASOF>"
+            "</LEDGERBAL></CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>",
+            xml,
+        )
+        self.assertNotIn("BANKMSGSRSV1", xml)
+        self.assertNotIn("BANKID", xml)
+        self.assertNotIn("ACCTTYPE", xml)
+
+    def test_bank_statement_is_unchanged(self) -> None:
+        statement = self._statement()
+        statement.account_type = "CHECKING"
+        xml = self._xml(statement)
+        self.assertIn("<BANKMSGSRSV1><STMTTRNRS>", xml)
+        self.assertIn(
+            "<BANKACCTFROM><BANKID>BID</BANKID><ACCTID>CARD1</ACCTID>"
+            "<ACCTTYPE>CHECKING</ACCTTYPE></BANKACCTFROM>",
+            xml,
+        )
+        self.assertNotIn("CREDITCARDMSGSRSV1", xml)
+
+    def test_fi_is_written_in_signon(self) -> None:
+        statement = self._statement()
+        statement.fi_org = "Example Card Issuer"
+        statement.fi_id = "1234"
+        self.assertIn(
+            "<LANGUAGE>ENG</LANGUAGE><FI><ORG>Example Card Issuer</ORG>"
+            "<FID>1234</FID></FI></SONRS>",
+            self._xml(statement),
+        )
+
+    def test_fi_without_fid(self) -> None:
+        statement = self._statement()
+        statement.fi_org = "Example Card Issuer"
+        self.assertIn(
+            "<FI><ORG>Example Card Issuer</ORG></FI></SONRS>", self._xml(statement)
+        )
+
+    def test_no_fi_by_default(self) -> None:
+        self.assertNotIn("<FI>", self._xml(self._statement()))
+
+    def test_card_type_is_not_a_bank_account_type(self) -> None:
+        self.assertNotIn(CREDIT_CARD_ACCOUNT_TYPE, ACCOUNT_TYPE)
+
+
+class EmptyStatementTest(TestCase):
+    """A statement without transactions is written if it states its closing
+    balance, whatever the account type."""
+
+    TYPES = {"CHECKING": "STMTRS", CREDIT_CARD_ACCOUNT_TYPE: "CCSTMTRS"}
+
+    def _statement(self, account_type: str) -> Statement:
+        statement = Statement("BID", "ACC1", "EUR", account_type=account_type)
+        statement.start_date = datetime(2021, 1, 1)
+        statement.end_date = datetime(2021, 1, 31)
+        statement.end_balance = Decimal("12.50")
+        return statement
+
+    def _xml(self, statement: Statement) -> str:
+        writer = ofx.OfxWriter(statement)
+        writer.genTime = datetime(2021, 2, 1)
+        return writer.toxml()
+
+    def test_written_with_its_period_and_balance(self) -> None:
+        for account_type, stmtrs in self.TYPES.items():
+            xml = self._xml(self._statement(account_type))
+            self.assertIn(
+                "<BANKTRANLIST><DTSTART>20210101</DTSTART><DTEND>20210131</DTEND>"
+                "</BANKTRANLIST><LEDGERBAL><BALAMT>12.50</BALAMT>"
+                "<DTASOF>20210131000000</DTASOF></LEDGERBAL></%s>" % stmtrs,
+                xml,
+                account_type,
+            )
+
+    def test_bank_statement_keeps_its_account(self) -> None:
+        xml = self._xml(self._statement("SAVINGS"))
+        self.assertIn(
+            "<BANKACCTFROM><BANKID>BID</BANKID><ACCTID>ACC1</ACCTID>"
+            "<ACCTTYPE>SAVINGS</ACCTTYPE></BANKACCTFROM><BANKTRANLIST>",
+            xml,
+        )
+
+    def test_without_a_period_start_the_list_is_left_out(self) -> None:
+        for account_type, stmtrs in self.TYPES.items():
+            statement = self._statement(account_type)
+            statement.start_date = None
+            xml = self._xml(statement)
+            self.assertIn("<%s>" % stmtrs, xml, account_type)
+            self.assertNotIn("BANKTRANLIST", xml, account_type)
+            self.assertIn("<LEDGERBAL><BALAMT>12.50</BALAMT>", xml, account_type)
+
+    def test_skipped_without_closing_balance_or_its_date(self) -> None:
+        for account_type, stmtrs in self.TYPES.items():
+            for field in ("end_balance", "end_date"):
+                statement = self._statement(account_type)
+                setattr(statement, field, None)
+                xml = self._xml(statement)
+                self.assertNotIn("<%s>" % stmtrs, xml, (account_type, field))
+
+    def test_investment_statement_gets_no_bank_statement(self) -> None:
+        statement = self._statement("CHECKING")
+        line = InvestStatementLine("1", datetime(2021, 1, 5), "memo", "BUYSTOCK")
+        line.security_id = "SEC1"
+        line.units = Decimal("1")
+        line.unit_price = Decimal("10")
+        line.amount = Decimal("-10")
+        statement.invest_lines.append(line)
+        xml = self._xml(statement)
+        self.assertIn("INVSTMTMSGSRSV1", xml)
+        self.assertNotIn("BANKMSGSRSV1", xml)
+
+    def test_empty_brokerage_statement_gets_no_bank_statement(self) -> None:
+        statement = self._statement("CHECKING")
+        statement.broker_id = "BROKER"
+        self.assertNotIn("STMTRS", self._xml(statement))
+
+    def test_recalculated_balance_cannot_make_one(self) -> None:
+        # recalculate_balance() needs lines: it cannot set a balance that
+        # would make an empty statement appear.
+        statement = Statement("BID", "ACC1", "EUR")
+        statement.end_date = datetime(2021, 1, 31)  # e.g. from the source
+        with self.assertRaises(ValueError):
+            recalculate_balance(statement)
+        self.assertIsNone(statement.end_balance)
+        self.assertNotIn("STMTRS", self._xml(statement))
 
 
 class ExactAmountsTest(TestCase):

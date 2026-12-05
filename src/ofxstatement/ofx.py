@@ -14,6 +14,7 @@ from ofxstatement.statement import (
     InvestStatementLine,
     BankAccount,
     Currency,
+    CREDIT_CARD_ACCOUNT_TYPE,
 )
 
 log = logging.getLogger(__name__)
@@ -122,12 +123,23 @@ class OfxWriter(object):
 
         self.buildDateTime("DTSERVER", self.genTime)
         self.buildText("LANGUAGE", "ENG")
+        if self.statement.fi_org:
+            tb.start("FI", {})
+            self.buildText("ORG", self.statement.fi_org)
+            self.buildText("FID", self.statement.fi_id)
+            tb.end("FI")
 
         tb.end("SONRS")
         tb.end("SIGNONMSGSRSV1")
 
     def buildTransactionList(self) -> None:
-        if self.statement.lines:
+        # A statement is written even without transactions if it states its
+        # closing balance: that balance is then the statement's content. The
+        # plugin set it deliberately (recalculate_balance() cannot produce
+        # one without lines). A brokerage statement's balance is its own.
+        st = self.statement
+        empty = not st.lines and not st.invest_lines and not st.broker_id
+        if st.lines or (empty and st.end_balance is not None and st.end_date):
             self.buildBankTransactionList()
 
         if self.statement.invest_lines:
@@ -135,8 +147,14 @@ class OfxWriter(object):
 
     def buildBankTransactionList(self) -> None:
         tb = self.tb
-        tb.start("BANKMSGSRSV1", {})
-        tb.start("STMTTRNRS", {})
+        card = self.statement.account_type == CREDIT_CARD_ACCOUNT_TYPE
+        msgset, trnrs, stmtrs = (
+            ("CREDITCARDMSGSRSV1", "CCSTMTTRNRS", "CCSTMTRS")
+            if card
+            else ("BANKMSGSRSV1", "STMTTRNRS", "STMTRS")
+        )
+        tb.start(msgset, {})
+        tb.start(trnrs, {})
 
         self.buildText("TRNUID", "0")
         tb.start("STATUS", {})
@@ -144,32 +162,41 @@ class OfxWriter(object):
         self.buildText("SEVERITY", "INFO")
         tb.end("STATUS")
 
-        tb.start("STMTRS", {})
+        tb.start(stmtrs, {})
         self.buildText("CURDEF", self.statement.currency)
-        tb.start("BANKACCTFROM", {})
-        self.buildText("BANKID", self.statement.bank_id, False)
-        self.buildText("BRANCHID", self.statement.branch_id)
-        self.buildText("ACCTID", self.statement.account_id, False)
-        self.buildText("ACCTTYPE", self.statement.account_type)
-        tb.end("BANKACCTFROM")
+        if card:
+            tb.start("CCACCTFROM", {})
+            self.buildText("ACCTID", self.statement.account_id, False)
+            tb.end("CCACCTFROM")
+        else:
+            tb.start("BANKACCTFROM", {})
+            self.buildText("BANKID", self.statement.bank_id, False)
+            self.buildText("BRANCHID", self.statement.branch_id)
+            self.buildText("ACCTID", self.statement.account_id, False)
+            self.buildText("ACCTTYPE", self.statement.account_type)
+            tb.end("BANKACCTFROM")
 
-        tb.start("BANKTRANLIST", {})
-        self.buildDateTime("DTSTART", self.statement.start_date, False, True)
-        self.buildDateTime("DTEND", self.statement.end_date, False, True)
+        # The list is optional: a statement without transactions has one
+        # only if it can state its period.
+        st = self.statement
+        if st.lines or (st.start_date and st.end_date):
+            tb.start("BANKTRANLIST", {})
+            self.buildDateTime("DTSTART", st.start_date, False, True)
+            self.buildDateTime("DTEND", st.end_date, False, True)
 
-        for line in self.statement.lines:
-            self.buildBankTransaction(line)
+            for line in st.lines:
+                self.buildBankTransaction(line)
 
-        tb.end("BANKTRANLIST")
+            tb.end("BANKTRANLIST")
 
         tb.start("LEDGERBAL", {})
         self.buildAmount("BALAMT", self.statement.end_balance, False)
         self.buildDateTime("DTASOF", self.statement.end_date, False)
         tb.end("LEDGERBAL")
 
-        tb.end("STMTRS")
-        tb.end("STMTTRNRS")
-        tb.end("BANKMSGSRSV1")
+        tb.end(stmtrs)
+        tb.end(trnrs)
+        tb.end(msgset)
 
     def buildBankTransaction(self, line: StatementLine) -> None:
         tb = self.tb

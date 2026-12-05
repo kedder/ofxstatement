@@ -74,6 +74,11 @@ ACCOUNT_TYPE = [
     "CREDITLINE",  # Line of credit
 ]
 
+# The account_type of a credit card statement. OFX has no ACCTTYPE for cards
+# (they are a separate statement, CCSTMTRS), so it is not in ACCOUNT_TYPE,
+# which also validates BankAccount.acct_type.
+CREDIT_CARD_ACCOUNT_TYPE = "CREDITCARD"
+
 
 # Inspired by "How to print instances of a class using print()?"
 # on stackoverflow.com
@@ -94,8 +99,14 @@ class Statement(Printable):
     branch_id: Optional[str] = None
     broker_id: Optional[str] = None
     account_id: Optional[str] = None
-    # Type of account, must be one of ACCOUNT_TYPE
+    # Type of account, must be one of ACCOUNT_TYPE, or CREDIT_CARD_ACCOUNT_TYPE
+    # for a credit card statement: written as CCSTMTRS, where the card account
+    # is identified by account_id alone (bank_id and branch_id are not written).
     account_type: Optional[str] = None
+    # The financial institution, written as FI/ORG and FI/FID in the signon
+    # response when fi_org is set. Identifies a card's issuer.
+    fi_org: Optional[str] = None
+    fi_id: Optional[str] = None
 
     start_balance: Optional[D] = None
     start_date: Optional[datetime] = None
@@ -503,8 +514,12 @@ def recalculate_balance(stmt: Statement) -> None:
     """
 
     total_amount = sum([sl.amount for sl in stmt.lines if sl.amount is not None], D(0))
+    # Dates first: without dated lines this raises before the statement is
+    # changed, so it never leaves a made-up balance behind.
+    start_date = min(sl.date for sl in stmt.lines if sl.date is not None)
+    end_date = max(sl.date for sl in stmt.lines if sl.date is not None)
 
     stmt.start_balance = stmt.start_balance or D(0)
     stmt.end_balance = stmt.start_balance + total_amount
-    stmt.start_date = min(sl.date for sl in stmt.lines if sl.date is not None)
-    stmt.end_date = max(sl.date for sl in stmt.lines if sl.date is not None)
+    stmt.start_date = start_date
+    stmt.end_date = end_date
