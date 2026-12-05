@@ -1,4 +1,5 @@
 import codecs
+import logging
 from typing import Optional, Union
 from datetime import datetime, date, time
 from decimal import Decimal
@@ -14,6 +15,8 @@ from ofxstatement.statement import (
     Currency,
 )
 
+log = logging.getLogger(__name__)
+
 # OFX's limit for an amount field (A-32).
 MAX_AMOUNT_LENGTH = 32
 
@@ -23,8 +26,10 @@ class OfxWriter(object):
         self.statement = statement
         # Off: amounts are rounded to their field's precision (2 decimals for
         # cash amounts). On: an amount with more decimals is written with all
-        # of them, so the output never differs from the parsed value.
+        # of them, so the output never differs from the parsed value. Off,
+        # the first amount that rounding changes is reported once.
         self.exact_amounts = exact_amounts
+        self._rounding_reported = False
         self.genTime = datetime.now()
         self.tb = etree.TreeBuilder()
         self.default_float_precision = 2
@@ -384,44 +389,31 @@ class OfxWriter(object):
         else:
             if precision is None:
                 precision = self.default_float_precision
-            if self.exact_amounts:
-                if not amount.is_finite():
-                    raise ValueError("%s %s is not a number" % (tag, amount))
-                precision = _exact_precision(tag, amount, precision)
+            text = "{0:.{precision}f}".format(amount, precision=precision)
+            if amount.is_finite() and Decimal(text) != amount:
+                text = self._unrounded(tag, amount, text)
+            elif self.exact_amounts and not amount.is_finite():
+                raise ValueError("%s %s is not a number" % (tag, amount))
+            self.buildText(tag, text)
 
-            self.buildText(tag, "{0:.{precision}f}".format(amount, precision=precision))
-
-
-def _exact_precision(tag: str, amount: Decimal, precision: int) -> int:
-    """The precision that writes `amount` without rounding, never below
-    `precision`. Raises ValueError if the result would exceed OFX's limit.
-
-    Computed from the digits and exponent: no rounding (normalize() would
-    round to the context precision) and no expansion of a huge exponent
-    before the length is known.
-    """
-    sign, digits, exponent = amount.as_tuple()
-    assert isinstance(exponent, int)
-    coefficient = "".join(map(str, digits)).rstrip("0")
-    if coefficient:
-        # Trailing zeros carry no value: 1.2300 needs only 2 decimals.
-        exponent += len(digits) - len(coefficient)
-    else:
-        exponent = 0
-    needed = max(0, -exponent)
-    integer_digits = max(1, len(coefficient) + exponent)
-
-    def length(decimals: int) -> int:
-        return sign + integer_digits + (1 + decimals if decimals else 0)
-
-    # Keep the usual padding (e.g. "100.00") where it fits; drop it before
-    # refusing a value that fits without it.
-    precision = max(precision, needed)
-    if length(precision) > MAX_AMOUNT_LENGTH:
-        precision = needed
-    if length(precision) > MAX_AMOUNT_LENGTH:
-        raise ValueError(
-            "%s %s cannot be written exactly: OFX amounts are at most "
-            "%d characters" % (tag, amount, MAX_AMOUNT_LENGTH)
-        )
-    return precision
+    def _unrounded(self, tag: str, amount: Decimal, rounded: str) -> str:
+        """The text for an amount that rounding to its precision changes."""
+        if self.exact_amounts:
+            # Rounding changed it, so it has more significant decimals than
+            # the precision: trailing zeros can go.
+            text = f"{amount:f}".rstrip("0")
+            if len(text) > MAX_AMOUNT_LENGTH:
+                raise ValueError(
+                    "%s %s cannot be written exactly: OFX amounts are at most "
+                    "%d characters" % (tag, amount, MAX_AMOUNT_LENGTH)
+                )
+            return text
+        if not self._rounding_reported:
+            self._rounding_reported = True
+            log.warning(
+                "%s %s rounded to %s; set exact_amounts to keep it",
+                tag,
+                amount,
+                rounded,
+            )
+        return rounded

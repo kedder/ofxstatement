@@ -2,6 +2,7 @@
 
 import os
 import argparse
+import configparser
 import shlex
 import subprocess
 import logging
@@ -75,11 +76,12 @@ def make_args_parser() -> argparse.ArgumentParser:
     )
     parser_convert.add_argument(
         "--exact-amounts",
-        action="store_true",
-        default=False,
+        action=argparse.BooleanOptionalAction,
+        default=None,
         help=(
             "write amounts with all their decimals instead of rounding them "
-            "to their field's precision (2 for cash amounts)."
+            "to their field's precision (2 for cash amounts). Overrides the "
+            "exact_amounts setting of the configuration section."
         ),
     )
     parser_convert.add_argument("input", help="input file to process")
@@ -182,12 +184,17 @@ def convert(args: argparse.Namespace) -> int:
         return 2  # Validation error
 
     encoding = settings.get("encoding", "utf-8")
+    exact = args.exact_amounts
+    if exact is None:
+        value = settings.get("exact_amounts", "false")
+        if value.lower() not in configparser.ConfigParser.BOOLEAN_STATES:
+            log.error("exact_amounts must be true or false, not %r" % value)
+            return 1  # error
+        exact = configparser.ConfigParser.BOOLEAN_STATES[value.lower()]
     to_file = args.output and args.output != "-"
     # Build and encode the whole document before opening the output, so a
     # failure while building or encoding it never truncates an existing file.
     try:
-        # getattr: callers that build their own namespace may not set it.
-        exact = getattr(args, "exact_amounts", False) is True
         writer = ofx.OfxWriter(statement, exact_amounts=exact)
         xml = writer.toxml(pretty=args.pretty, encoding=encoding)
         if to_file:
