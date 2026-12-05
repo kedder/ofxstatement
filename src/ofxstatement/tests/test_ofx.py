@@ -169,6 +169,107 @@ class OfxWriterTest(TestCase):
         assert xml.split("\r\n") == expected
 
 
+class ExactAmountsTest(TestCase):
+    def _statement(self) -> Statement:
+        statement = Statement("BID", "ACCID", "EUR")
+        statement.end_balance = Decimal("49.995")
+        line = StatementLine("1", datetime(2021, 1, 2), "memo", Decimal("-50.005"))
+        line.orig_currency = Currency("USD", Decimal("1.082345"))
+        statement.lines.append(line)
+        statement.lines.append(
+            StatementLine("2", datetime(2021, 1, 3), "memo", Decimal("7"))
+        )
+        return statement
+
+    def test_default_rounds_as_before(self) -> None:
+        xml = ofx.OfxWriter(self._statement()).toxml()
+        self.assertIn("<TRNAMT>-50.00</TRNAMT>", xml)
+        self.assertIn("<BALAMT>50.00</BALAMT>", xml)
+        self.assertIn("<CURRATE>1.0823</CURRATE>", xml)
+        self.assertIn("<TRNAMT>7.00</TRNAMT>", xml)
+
+    def test_exact_amounts_keep_every_decimal(self) -> None:
+        xml = ofx.OfxWriter(self._statement(), exact_amounts=True).toxml()
+        self.assertIn("<TRNAMT>-50.005</TRNAMT>", xml)
+        self.assertIn("<BALAMT>49.995</BALAMT>", xml)
+        self.assertIn("<CURRATE>1.082345</CURRATE>", xml)
+
+    def test_exact_amounts_keep_the_minimum_precision(self) -> None:
+        xml = ofx.OfxWriter(self._statement(), exact_amounts=True).toxml()
+        self.assertIn("<TRNAMT>7.00</TRNAMT>", xml)
+
+    def test_exact_amounts_change_nothing_for_whole_cents(self) -> None:
+        statement = Statement("BID", "ACCID", "EUR")
+        statement.end_balance = Decimal("10.5")
+        statement.lines.append(
+            StatementLine("1", datetime(2021, 1, 2), "memo", Decimal("-1.20"))
+        )
+        statement.lines.append(
+            StatementLine("2", datetime(2021, 1, 2), "memo", Decimal("1.2300"))
+        )
+        statement.lines.append(
+            StatementLine("3", datetime(2021, 1, 2), "memo", Decimal("1E+2"))
+        )
+        writers = [ofx.OfxWriter(statement), ofx.OfxWriter(statement, True)]
+        for writer in writers:
+            writer.genTime = datetime(2021, 5, 1)
+        self.assertEqual(writers[0].toxml(), writers[1].toxml())
+
+    def test_exact_amount_longer_than_ofx_allows_is_an_error(self) -> None:
+        statement = Statement("BID", "ACCID", "EUR")
+        statement.lines.append(
+            StatementLine("1", datetime(2021, 1, 2), "memo", Decimal("1e-31"))
+        )
+        with self.assertRaises(ValueError):
+            ofx.OfxWriter(statement, exact_amounts=True).toxml()
+
+    def test_exact_amount_at_the_limit_is_written_unrounded(self) -> None:
+        value = "1.234567890123456789012345678901"  # 32 characters
+        statement = Statement("BID", "ACCID", "EUR")
+        statement.lines.append(
+            StatementLine("1", datetime(2021, 1, 2), "memo", Decimal(value))
+        )
+        xml = ofx.OfxWriter(statement, exact_amounts=True).toxml()
+        self.assertIn("<TRNAMT>%s</TRNAMT>" % value, xml)
+
+    def test_default_mode_reports_the_first_rounding(self) -> None:
+        with self.assertLogs("ofxstatement.ofx", "WARNING") as logs:
+            ofx.OfxWriter(self._statement()).toxml()
+        self.assertEqual(
+            logs.output,
+            [
+                "WARNING:ofxstatement.ofx:TRNAMT -50.005 rounded to -50.00; "
+                "set exact_amounts to keep it"
+            ],
+        )
+
+    def test_no_report_when_nothing_is_rounded(self) -> None:
+        statement = Statement("BID", "ACCID", "EUR")
+        statement.lines.append(
+            StatementLine("1", datetime(2021, 1, 2), "memo", Decimal("-1.20"))
+        )
+        with self.assertNoLogs("ofxstatement.ofx", "WARNING"):
+            ofx.OfxWriter(statement).toxml()
+            ofx.OfxWriter(self._statement(), exact_amounts=True).toxml()
+
+    def test_exact_amount_without_its_trailing_zeros(self) -> None:
+        statement = Statement("BID", "ACCID", "EUR")
+        statement.lines.append(
+            StatementLine("1", datetime(2021, 1, 2), "memo", Decimal("-1.0050"))
+        )
+        xml = ofx.OfxWriter(statement, exact_amounts=True).toxml()
+        self.assertIn("<TRNAMT>-1.005</TRNAMT>", xml)
+
+    def test_exact_mode_refuses_non_finite_amounts(self) -> None:
+        for value in ("NaN", "Infinity", "-Infinity"):
+            statement = Statement("BID", "ACCID", "EUR")
+            statement.lines.append(
+                StatementLine("1", datetime(2021, 1, 2), "memo", Decimal(value))
+            )
+            with self.assertRaises(ValueError, msg=value):
+                ofx.OfxWriter(statement, exact_amounts=True).toxml()
+
+
 class GenerationTimeTest(TestCase):
     def _statement(self) -> Statement:
         statement = Statement("BID", "ACCID", "EUR")

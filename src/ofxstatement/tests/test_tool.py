@@ -1,3 +1,4 @@
+import argparse
 import os
 import platform
 import unittest
@@ -6,17 +7,24 @@ import io
 import logging
 import logging.handlers
 import shutil
+import decimal
 from typing import Dict
 from unittest import mock
 
 from ofxstatement import tool, statement, configuration, parser, exceptions
 
 
+def _convert_args(input: str, output: str, *options: str) -> argparse.Namespace:
+    """Arguments as the command line gives them to convert()."""
+    argv = ["convert", "-t", "test", *options, input, output]
+    return tool.make_args_parser().parse_args(argv)
+
+
 class ToolTests(unittest.TestCase):
     def test_convert_configured(self) -> None:
         inputfname = os.path.join(self.tmpdir, "input")
         outputfname = os.path.join(self.tmpdir, "output")
-        args = mock.Mock(type="test", input=inputfname, output=outputfname)
+        args = _convert_args(inputfname, outputfname)
 
         config = {"test": {"plugin": "sample"}}
 
@@ -44,7 +52,7 @@ class ToolTests(unittest.TestCase):
     def test_convert_noconf(self) -> None:
         inputfname = os.path.join(self.tmpdir, "input")
         outputfname = os.path.join(self.tmpdir, "output")
-        args = mock.Mock(type="test", input=inputfname, output=outputfname)
+        args = _convert_args(inputfname, outputfname)
 
         parser = mock.Mock()
         parser.parse.return_value = statement.Statement()
@@ -72,7 +80,7 @@ class ToolTests(unittest.TestCase):
         outputfname = os.path.join(self.tmpdir, "output")
         with open(outputfname, "w") as f:
             f.write("previous output")
-        args = mock.Mock(type="test", input=inputfname, output=outputfname)
+        args = _convert_args(inputfname, outputfname)
 
         parser = mock.Mock()
         parser.parse.return_value = statement.Statement()
@@ -103,7 +111,7 @@ class ToolTests(unittest.TestCase):
         outputfname = os.path.join(self.tmpdir, "output")
         with open(outputfname, "w") as f:
             f.write("previous output")
-        args = mock.Mock(type="test", input=inputfname, output=outputfname)
+        args = _convert_args(inputfname, outputfname)
 
         stmt = statement.Statement("BID", "ACCID", "EUR")
         line = statement.StatementLine("1", None, "\u20bf memo", None)
@@ -128,12 +136,82 @@ class ToolTests(unittest.TestCase):
             self.assertEqual(f.read(), "previous output")
         self.assertIn("ERROR: Cannot write OFX:", self.log.getvalue())
 
+    def _convert_amount(
+        self, amount: str, *options: str, settings: Dict[str, str] | None = None
+    ) -> int:
+        inputfname = os.path.join(self.tmpdir, "input")
+        self.outputfname = os.path.join(self.tmpdir, "output")
+        with open(self.outputfname, "w") as f:
+            f.write("previous output")
+        args = _convert_args(inputfname, self.outputfname, *options)
+
+        stmt = statement.Statement("BID", "ACCID", "EUR")
+        stmt.lines.append(
+            statement.StatementLine("1", None, "memo", decimal.Decimal(amount))
+        )
+        parser = mock.Mock()
+        parser.parse.return_value = stmt
+
+        sample_plugin = mock.Mock()
+        sample_plugin.get_parser.return_value = parser
+
+        config = None
+        if settings is not None:
+            config = {"test": {"plugin": "sample", **settings}}
+        configpatch = mock.patch("ofxstatement.configuration.read", return_value=config)
+        pluginpatch = mock.patch(
+            "ofxstatement.plugin.get_plugin", return_value=sample_plugin
+        )
+        with configpatch, pluginpatch:
+            return tool.convert(args)
+
+    def _output(self) -> str:
+        with open(self.outputfname) as f:
+            return f.read()
+
+    def test_convert_rounds_by_default_and_warns(self) -> None:
+        self.assertEqual(self._convert_amount("-1.005"), 0)
+        self.assertIn("<TRNAMT>-1.00</TRNAMT>", self._output())
+        self.assertIn(
+            "WARNING: TRNAMT -1.005 rounded to -1.00; set exact_amounts to keep it",
+            self.log.getvalue().splitlines(),
+        )
+
+    def test_convert_exact_amounts_setting(self) -> None:
+        for value in ("true", "yes", "1", "on", "True"):
+            ret = self._convert_amount("-1.005", settings={"exact_amounts": value})
+            self.assertEqual(ret, 0, value)
+            self.assertIn("<TRNAMT>-1.005</TRNAMT>", self._output())
+        ret = self._convert_amount("-1.005", settings={"exact_amounts": "false"})
+        self.assertEqual(ret, 0)
+        self.assertIn("<TRNAMT>-1.00</TRNAMT>", self._output())
+
+    def test_convert_exact_amounts_flag_overrides_the_setting(self) -> None:
+        self.assertEqual(self._convert_amount("-1.005", "--exact-amounts"), 0)
+        self.assertIn("<TRNAMT>-1.005</TRNAMT>", self._output())
+        ret = self._convert_amount(
+            "-1.005", "--no-exact-amounts", settings={"exact_amounts": "true"}
+        )
+        self.assertEqual(ret, 0)
+        self.assertIn("<TRNAMT>-1.00</TRNAMT>", self._output())
+
+    def test_convert_invalid_exact_amounts_setting(self) -> None:
+        ret = self._convert_amount("-1.005", settings={"exact_amounts": "maybe"})
+        self.assertEqual(ret, 1)
+        self.assertEqual(self._output(), "previous output")
+        self.assertIn("exact_amounts must be true or false", self.log.getvalue())
+
+    def test_convert_unwritable_exact_amount_keeps_output(self) -> None:
+        self.assertEqual(self._convert_amount("1e-31", "--exact-amounts"), 1)
+        self.assertEqual(self._output(), "previous output")
+        self.assertIn("TRNAMT", self.log.getvalue())
+
     def test_convert_bad_source_date_epoch_keeps_output(self) -> None:
         inputfname = os.path.join(self.tmpdir, "input")
         outputfname = os.path.join(self.tmpdir, "output")
         with open(outputfname, "w") as f:
             f.write("previous output")
-        args = mock.Mock(type="test", input=inputfname, output=outputfname)
+        args = _convert_args(inputfname, outputfname)
 
         parser = mock.Mock()
         parser.parse.return_value = statement.Statement()
@@ -156,9 +234,7 @@ class ToolTests(unittest.TestCase):
         self.assertIn("SOURCE_DATE_EPOCH", self.log.getvalue())
 
     def test_convert_to_stdout(self) -> None:
-        args = mock.Mock(
-            type="test", input=os.path.join(self.tmpdir, "input"), output="-"
-        )
+        args = _convert_args(os.path.join(self.tmpdir, "input"), "-")
         parser = mock.Mock()
         parser.parse.return_value = statement.Statement()
         sample_plugin = mock.Mock()

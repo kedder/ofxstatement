@@ -1,4 +1,5 @@
 import codecs
+import logging
 import os
 from typing import Optional, Union
 from datetime import datetime, date, time, timedelta
@@ -14,6 +15,11 @@ from ofxstatement.statement import (
     BankAccount,
     Currency,
 )
+
+log = logging.getLogger(__name__)
+
+# OFX's limit for an amount field (A-32).
+MAX_AMOUNT_LENGTH = 32
 
 
 def generation_time() -> datetime:
@@ -42,8 +48,14 @@ def generation_time() -> datetime:
 
 
 class OfxWriter(object):
-    def __init__(self, statement: Statement) -> None:
+    def __init__(self, statement: Statement, exact_amounts: bool = False) -> None:
         self.statement = statement
+        # Off: amounts are rounded to their field's precision (2 decimals for
+        # cash amounts). On: an amount with more decimals is written with all
+        # of them, so the output never differs from the parsed value. Off,
+        # the first amount that rounding changes is reported once.
+        self.exact_amounts = exact_amounts
+        self._rounding_reported = False
         self.genTime = generation_time()
         self.tb = etree.TreeBuilder()
         self.default_float_precision = 2
@@ -403,5 +415,31 @@ class OfxWriter(object):
         else:
             if precision is None:
                 precision = self.default_float_precision
+            text = "{0:.{precision}f}".format(amount, precision=precision)
+            if amount.is_finite() and Decimal(text) != amount:
+                text = self._unrounded(tag, amount, text)
+            elif self.exact_amounts and not amount.is_finite():
+                raise ValueError("%s %s is not a number" % (tag, amount))
+            self.buildText(tag, text)
 
-            self.buildText(tag, "{0:.{precision}f}".format(amount, precision=precision))
+    def _unrounded(self, tag: str, amount: Decimal, rounded: str) -> str:
+        """The text for an amount that rounding to its precision changes."""
+        if self.exact_amounts:
+            # Rounding changed it, so it has more significant decimals than
+            # the precision: trailing zeros can go.
+            text = f"{amount:f}".rstrip("0")
+            if len(text) > MAX_AMOUNT_LENGTH:
+                raise ValueError(
+                    "%s %s cannot be written exactly: OFX amounts are at most "
+                    "%d characters" % (tag, amount, MAX_AMOUNT_LENGTH)
+                )
+            return text
+        if not self._rounding_reported:
+            self._rounding_reported = True
+            log.warning(
+                "%s %s rounded to %s; set exact_amounts to keep it",
+                tag,
+                amount,
+                rounded,
+            )
+        return rounded
