@@ -211,6 +211,25 @@ class ToolTests(unittest.TestCase):
         args = parser.parse_args(["convert", "-t", "x", "i", "o"])
         self.assertFalse(args.exact_amounts)
 
+    def test_convert_to_stdout(self) -> None:
+        args = mock.Mock(
+            type="test", input=os.path.join(self.tmpdir, "input"), output="-"
+        )
+        parser = mock.Mock()
+        parser.parse.return_value = statement.Statement()
+        sample_plugin = mock.Mock()
+        sample_plugin.get_parser.return_value = parser
+        stdout = io.StringIO()
+        with (
+            mock.patch("ofxstatement.configuration.read", return_value=None),
+            mock.patch("ofxstatement.plugin.get_plugin", return_value=sample_plugin),
+            mock.patch("sys.stdout", stdout),
+        ):
+            ret = tool.convert(args)
+        self.assertEqual(ret, 0)
+        self.assertIn("<OFX>", stdout.getvalue())
+        self.assertEqual(os.listdir(self.tmpdir), [])
+
     def test_convert_parseerror(self) -> None:
         inputfname = os.path.join(self.tmpdir, "input")
         outputfname = os.path.join(self.tmpdir, "output")
