@@ -4,11 +4,7 @@ Changes
 0.9.4 (unreleased)
 ==================
 
-- ``convert`` builds and encodes the OFX document before opening the output
-  file, so a failure while building or encoding it no longer truncates an
-  existing file.
-- Reproducible output: when ``SOURCE_DATE_EPOCH`` is set, ``DTSERVER`` is taken
-  from it, so converting the same input twice gives byte-identical files.
+- Nothing changed yet.
 
 
 0.9.3 (2025-09-10)
