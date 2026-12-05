@@ -70,8 +70,8 @@ NEWFILEUID:NONE
                             <CURSYM>USD</CURSYM>
                         </CURRENCY>
                         <ORIGCURRENCY>
-                            <CURSYM>EUR</CURSYM>
                             <CURRATE>3.4543</CURRATE>
+                            <CURSYM>EUR</CURSYM>
                         </ORIGCURRENCY>
                     </STMTTRN>
                 </BANKTRANLIST>
@@ -270,3 +270,23 @@ class CreditCardTest(TestCase):
             statement.lines = []
             setattr(statement, field, None)
             self.assertNotIn("CREDITCARDMSGSRSV1", self._xml(statement), field)
+
+
+class DateTimeFormatTest(TestCase):
+    def _dtposted(self, dt: datetime) -> str:
+        statement = Statement("BID", "ACCID", "EUR")
+        statement.lines.append(StatementLine("1", dt, "memo", Decimal("1.00")))
+        xml = ofx.OfxWriter(statement).toxml()
+        start = xml.index("<DTPOSTED>") + len("<DTPOSTED>")
+        return xml[start : xml.index("</DTPOSTED>")]
+
+    def test_naive_midnight_is_a_date(self) -> None:
+        self.assertEqual(self._dtposted(datetime(2021, 1, 1)), "20210101")
+
+    def test_utc_midnight_keeps_its_time(self) -> None:
+        dt = datetime(2021, 1, 1, tzinfo=timezone.utc)
+        self.assertEqual(self._dtposted(dt), "20210101000000.000[0.0]")
+
+    def test_offset_midnight_keeps_its_time(self) -> None:
+        dt = datetime(2021, 1, 1, tzinfo=timezone(timedelta(hours=1)))
+        self.assertEqual(self._dtposted(dt), "20210101000000.000[1.0]")
