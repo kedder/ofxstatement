@@ -12,6 +12,7 @@ from ofxstatement.statement import (
     InvestStatementLine,
     BankAccount,
     Currency,
+    CREDIT_CARD_ACCOUNT_TYPE,
 )
 
 
@@ -94,10 +95,13 @@ class OfxWriter(object):
         tb.end("SIGNONMSGSRSV1")
 
     def buildTransactionList(self) -> None:
-        # A card statement is written even without transactions if it states
-        # its closing balance: that balance is then the statement's content.
+        # A statement is written even without transactions if it states its
+        # closing balance: that balance is then the statement's content. The
+        # plugin set it deliberately (recalculate_balance() cannot produce
+        # one without lines). A brokerage statement's balance is its own.
         st = self.statement
-        if st.lines or (st.credit_card and st.end_balance is not None and st.end_date):
+        empty = not st.lines and not st.invest_lines and not st.broker_id
+        if st.lines or (empty and st.end_balance is not None and st.end_date):
             self.buildBankTransactionList()
 
         if self.statement.invest_lines:
@@ -105,7 +109,7 @@ class OfxWriter(object):
 
     def buildBankTransactionList(self) -> None:
         tb = self.tb
-        card = self.statement.credit_card
+        card = self.statement.account_type == CREDIT_CARD_ACCOUNT_TYPE
         msgset, trnrs, stmtrs = (
             ("CREDITCARDMSGSRSV1", "CCSTMTTRNRS", "CCSTMTRS")
             if card
@@ -134,7 +138,7 @@ class OfxWriter(object):
             self.buildText("ACCTTYPE", self.statement.account_type)
             tb.end("BANKACCTFROM")
 
-        # The list is optional: a card statement without transactions has one
+        # The list is optional: a statement without transactions has one
         # only if it can state its period.
         st = self.statement
         if st.lines or (st.start_date and st.end_date):
