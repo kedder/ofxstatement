@@ -7,37 +7,13 @@ import subprocess
 import logging
 import platform
 import sys
-import contextlib
 
 from importlib.metadata import version
 
 
 from ofxstatement import ui, configuration, plugin, ofx, exceptions
-from typing import Optional, TextIO, Generator
 
 log = logging.getLogger(__name__)
-
-
-@contextlib.contextmanager
-def smart_open(
-    filename: Optional[str] = None, encoding: Optional[str] = None
-) -> Generator[TextIO, None, None]:
-    """See https://stackoverflow.com/questions/17602878/how-to-handle-both-with-open-and-sys-stdout-nicely"""  # noqa
-    fh: TextIO
-
-    if filename and filename != "-":
-        # encoding is required in cases when OS defaults to encoding which
-        # doesn't support unicode characters, for example Windows defaults to
-        # 'cp1252'
-        fh = open(filename, "w", encoding=encoding)
-    else:
-        fh = sys.stdout
-
-    try:
-        yield fh
-    finally:
-        if fh is not sys.stdout:
-            fh.close()
 
 
 def get_version() -> str:
@@ -197,19 +173,27 @@ def convert(args: argparse.Namespace) -> int:
         return 2  # Validation error
 
     encoding = settings.get("encoding", "utf-8")
+    to_file = args.output and args.output != "-"
     # Build and encode the whole document before opening the output, so a
     # failure while building or encoding it never truncates an existing file.
     try:
-        writer = ofx.OfxWriter(statement)
-        xml = writer.toxml(pretty=args.pretty, encoding=encoding)
-        if args.output and args.output != "-":
+        xml = ofx.OfxWriter(statement).toxml(pretty=args.pretty, encoding=encoding)
+        if to_file:
             # A file is written in the configured encoding (stdout uses its own).
             xml.encode(encoding)  # UnicodeEncodeError is a ValueError
     except (ValueError, LookupError) as e:
         log.error("Cannot write OFX: %s" % e)
         return 1  # error
-    with smart_open(args.output, encoding) as out:
-        out.write(xml)
+
+    if to_file:
+        # Text mode: newlines are translated as before (CRLF on Windows).
+        # encoding is required in cases when OS defaults to encoding which
+        # doesn't support unicode characters, for example Windows defaults to
+        # 'cp1252'
+        with open(args.output, "w", encoding=encoding) as out:
+            out.write(xml)
+    else:
+        sys.stdout.write(xml)
 
     n_lines = len(statement.lines)
     n_invest_lines = len(statement.invest_lines)
