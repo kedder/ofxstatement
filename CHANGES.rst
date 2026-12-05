@@ -4,7 +4,27 @@ Changes
 0.9.4 (unreleased)
 ==================
 
-- Nothing changed yet.
+- Python 3.11 or newer is now required (#397)
+- Support for credit card statements, so that importers recognize them as
+  credit card accounts. A statement can also name its bank (#401)
+- A statement without transactions is now converted if it states its closing
+  balance, so the balance of a quiet month is not lost (#401)
+- New option to keep amounts with more than two decimals instead of rounding
+  them. Without it, ofxstatement now warns when an amount is rounded (#403)
+- Converting the same statement twice can produce identical files, which helps
+  when converted files are kept in version control (#402)
+- A failed conversion no longer destroys an existing output file (#398)
+- Fix times in UTC at midnight, which were written in a form that importers
+  could reject (#399, #404)
+- Exchange rates of foreign currency transactions are now read by GnuCash and
+  other libofx-based importers (#400, #368)
+- Exchange rates are written with 4 decimal places (#369)
+- Transaction times and timezones are written when the bank provides them
+  (#367)
+- Bank branch can be included in the account information (#366)
+- Investment statements include the account balance (#375)
+- Better OFX compliance for investment transfers (#378)
+- Consolidate the lists of transaction types (#364)
 
 
 0.9.3 (2025-09-10)
