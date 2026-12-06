@@ -263,7 +263,6 @@ Plugin                            Description
 .. _ofxstatement-bkk: https://github.com/mooredan/ofxstatement-bkk
 .. _ofxstatement-icorner: https://github.com/deedf/ofxstatement-icorner
 
-
 Advanced Configuration
 ======================
 
