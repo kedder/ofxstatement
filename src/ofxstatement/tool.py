@@ -130,7 +130,7 @@ def edit_config(args: argparse.Namespace) -> None:
     configfname = configuration.get_default_location()
     configdir = os.path.dirname(configfname)
     if not os.path.exists(configdir):
-        log.info("Creating confugration directory: %s" % configdir)
+        log.info("Creating configuration directory: %s" % configdir)
         os.makedirs(configdir, mode=0o700)
     log.info("Running editor: %s %s" % (editor, configfname))
     subprocess.call(shlex.split(editor, posix=(os.name == "posix")) + [configfname])

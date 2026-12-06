@@ -474,7 +474,7 @@ def generate_unique_transaction_id(stmt_line: StatementLine, unique_id_set: set)
     statements with overlapping periods.
 
     The function generate_transaction_id() is deterministic, but does not
-    necesserily generate an unique id.
+    necessarily generate a unique id.
 
     Therefore this function improves on it since you can create a
     really unique id by adding an increment to the generated id (a string)

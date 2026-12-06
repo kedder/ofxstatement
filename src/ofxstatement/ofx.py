@@ -234,7 +234,7 @@ class OfxWriter(object):
         tb.start("SECLISTMSGSRSV1", {})
         tb.start("SECLIST", {})
 
-        # get unqiue tickers
+        # get unique tickers
         for security_id in dict.fromkeys(
             map(lambda x: x.security_id, self.statement.invest_lines)
         ):
