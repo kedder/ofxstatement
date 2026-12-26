@@ -13,7 +13,7 @@ from ofxstatement.parser import AbstractStatementParser
 
 
 def get_plugin(name: str, ui: UI, settings: MutableMapping) -> "Plugin":
-    plugins = entry_points(name=name)
+    plugins = entry_points(group="ofxstatement", name=name)
     if not plugins:
         raise PluginNotRegistered(name)
     if len(plugins) > 1:
