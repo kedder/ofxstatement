@@ -52,3 +52,15 @@ class PluginTest(unittest.TestCase):
     def test_get_plugin_not_found(self) -> None:
         with self.assertRaises(plugin.PluginNotRegistered):
             plugin.get_plugin("not_existing", mock.Mock("UI"), mock.Mock("Settings"))
+
+    def test_list_plugins_same_name(self) -> None:
+        eps = EntryPoints(
+            [
+                EntryPoint("sample", "ofxstatement.plugin:Plugin", "ofxstatement"),
+                EntryPoint("other", "ofxstatement.plugin:Plugin", "ofxstatement"),
+                EntryPoint("sample", "ofxstatement.ui:UI", "ofxstatement"),
+            ]
+        )
+        with mock.patch("ofxstatement.plugin.entry_points", eps.select):
+            names = [name for name, _ in plugin.list_plugins()]
+        self.assertEqual(names, ["other", "sample", "sample"])
