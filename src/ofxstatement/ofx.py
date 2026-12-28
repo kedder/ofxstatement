@@ -404,7 +404,7 @@ class OfxWriter(object):
     def buildDateTime(
         self,
         tag: str,
-        dt: Optional[datetime],
+        dt: Optional[Union[date, datetime]],
         skipEmpty: bool = True,
         omitEmptyTime=False,
     ) -> None:
@@ -413,6 +413,9 @@ class OfxWriter(object):
         if dt is None:
             self.buildText(tag, "", skipEmpty)
         else:
+            if not isinstance(dt, datetime):
+                # A plain date has neither a time nor a zone.
+                dt = datetime.combine(dt, time.min)
             utc_offset = dt.utcoffset()
             # A zone may only follow a full time (fields are omitted from the
             # right), so an aware datetime is never shortened, even when its

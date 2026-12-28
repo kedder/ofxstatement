@@ -1,9 +1,10 @@
 import os
+from typing import Any
 from unittest import TestCase, mock
 import xml.dom.minidom
 from decimal import Decimal
 
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 
 from ofxstatement.statement import (
     ACCOUNT_TYPE,
@@ -488,6 +489,17 @@ class DateTimeFormatTest(TestCase):
 
     def test_naive_midnight_is_a_date(self) -> None:
         self.assertEqual(self._dtposted(datetime(2021, 1, 1)), "20210101")
+
+    def test_plain_date_is_accepted(self) -> None:
+        # Not what the annotations ask for, but existing plugins use it.
+        day: Any = date(2021, 1, 1)
+        statement = Statement("BID", "ACCID", "EUR")
+        statement.end_date = day
+        statement.lines.append(StatementLine("1", day, "memo", Decimal("1.00")))
+        xml = ofx.OfxWriter(statement).toxml()
+        self.assertIn("<DTEND>20210101</DTEND>", xml)
+        self.assertIn("<DTPOSTED>20210101</DTPOSTED>", xml)
+        self.assertIn("<DTASOF>20210101000000</DTASOF>", xml)
 
     def test_utc_midnight_keeps_its_time(self) -> None:
         dt = datetime(2021, 1, 1, tzinfo=timezone.utc)
