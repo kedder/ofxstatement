@@ -445,6 +445,10 @@ class OfxWriter(object):
         else:
             if precision is None:
                 precision = self.default_float_precision
+            if not isinstance(amount, Decimal):
+                # Some plugins set a float or an int. str() gives the shortest
+                # form of a float, without its binary representation error.
+                amount = Decimal(str(amount))
             text = "{0:.{precision}f}".format(amount, precision=precision)
             if amount.is_finite() and Decimal(text) != amount:
                 text = self._unrounded(tag, amount, text)

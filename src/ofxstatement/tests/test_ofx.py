@@ -416,6 +416,22 @@ class ExactAmountsTest(TestCase):
             ofx.OfxWriter(statement).toxml()
             ofx.OfxWriter(self._statement(), exact_amounts=True).toxml()
 
+    def test_float_and_int_amounts_are_accepted(self) -> None:
+        # Not what the annotations ask for, but existing plugins use them.
+        amounts: Any = [-100.1, 7]
+        for exact in (False, True):
+            statement = Statement("BID", "ACCID", "EUR")
+            statement.end_balance = amounts[0]
+            for amount in amounts:
+                statement.lines.append(
+                    StatementLine("1", datetime(2021, 1, 2), "memo", amount)
+                )
+            with self.assertNoLogs("ofxstatement.ofx", "WARNING"):
+                xml = ofx.OfxWriter(statement, exact_amounts=exact).toxml()
+            self.assertIn("<TRNAMT>-100.10</TRNAMT>", xml)
+            self.assertIn("<TRNAMT>7.00</TRNAMT>", xml)
+            self.assertIn("<BALAMT>-100.10</BALAMT>", xml)
+
     def test_exact_amount_without_its_trailing_zeros(self) -> None:
         statement = Statement("BID", "ACCID", "EUR")
         statement.lines.append(
