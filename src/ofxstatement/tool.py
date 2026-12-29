@@ -205,6 +205,13 @@ def convert(args: argparse.Namespace) -> int:
         return 1  # error
 
     if to_file:
+        try:
+            if os.path.samefile(args.input, args.output):
+                log.error("Input and output refer to the same file")
+                return 1
+        except FileNotFoundError:
+            pass
+
         # Text mode: newlines are translated as before (CRLF on Windows).
         # encoding is required in cases when OS defaults to encoding which
         # doesn't support unicode characters, for example Windows defaults to

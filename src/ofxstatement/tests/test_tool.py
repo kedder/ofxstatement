@@ -75,6 +75,28 @@ class ToolTests(unittest.TestCase):
             ["INFO: Conversion completed: (0 lines, 0 invest-lines) %s" % inputfname],
         )
 
+    def test_convert_preserves_input_when_output_is_same_file(self) -> None:
+        inputfname = os.path.join(self.tmpdir, "input.csv")
+        alias = os.path.join(self.tmpdir, "output.ofx")
+        source = b"date,amount\n2026-01-01,2.50\n"
+        with open(inputfname, "wb") as f:
+            f.write(source)
+        os.link(inputfname, alias)
+
+        sample_plugin = mock.Mock()
+        sample_plugin.get_parser.return_value.parse.return_value = statement.Statement()
+        with (
+            mock.patch("ofxstatement.configuration.read", return_value=None),
+            mock.patch("ofxstatement.plugin.get_plugin", return_value=sample_plugin),
+        ):
+            for output in (inputfname, alias):
+                with self.subTest(output=output):
+                    ret = tool.convert(_convert_args(inputfname, output))
+                    with open(inputfname, "rb") as f:
+                        self.assertEqual(f.read(), source)
+                    self.assertEqual(ret, 1)
+        self.assertIn("Input and output refer to the same file", self.log.getvalue())
+
     def test_convert_write_error_keeps_existing_output(self) -> None:
         inputfname = os.path.join(self.tmpdir, "input")
         outputfname = os.path.join(self.tmpdir, "output")
