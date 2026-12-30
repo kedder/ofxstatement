@@ -491,14 +491,22 @@ class DateTimeFormatTest(TestCase):
 
     def test_utc_midnight_keeps_its_time(self) -> None:
         dt = datetime(2021, 1, 1, tzinfo=timezone.utc)
-        self.assertEqual(self._dtposted(dt), "20210101000000.000[0.0]")
+        self.assertEqual(self._dtposted(dt), "20210101000000.000[0]")
 
     def test_utc_noon_has_milliseconds_before_the_zone(self) -> None:
         # A zone may only follow a full time: every UTC-aware datetime is
         # written with milliseconds, not only midnight.
         dt = datetime(2021, 1, 1, 12, 0, tzinfo=timezone.utc)
-        self.assertEqual(self._dtposted(dt), "20210101120000.000[0.0]")
+        self.assertEqual(self._dtposted(dt), "20210101120000.000[0]")
 
     def test_offset_midnight_keeps_its_time(self) -> None:
         dt = datetime(2021, 1, 1, tzinfo=timezone(timedelta(hours=1)))
-        self.assertEqual(self._dtposted(dt), "20210101000000.000[1.0]")
+        self.assertEqual(self._dtposted(dt), "20210101000000.000[1]")
+
+    def test_offset_has_decimals_only_for_part_of_an_hour(self) -> None:
+        for hours, offset in ((-5, "-5"), (10, "10"), (5.5, "5.5"), (-3.5, "-3.5")):
+            with self.subTest(hours=hours):
+                dt = datetime(
+                    2021, 1, 1, 12, 0, tzinfo=timezone(timedelta(hours=hours))
+                )
+                self.assertEqual(self._dtposted(dt), f"20210101120000.000[{offset}]")
