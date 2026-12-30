@@ -28,7 +28,9 @@ def list_plugins() -> List[Tuple[str, Type["Plugin"]]]:
     [(name, plugin_class)]
     """
     plugin_eps = entry_points(group="ofxstatement")
-    return sorted((ep.name, ep.load()) for ep in plugin_eps)
+    # Packages may register plugins with the same name, and classes can't be
+    # compared: sort by name only.
+    return sorted(((ep.name, ep.load()) for ep in plugin_eps), key=lambda p: p[0])
 
 
 class PluginNotRegistered(Exception):
