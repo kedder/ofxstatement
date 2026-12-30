@@ -4,7 +4,8 @@ Changes
 0.9.5 (unreleased)
 ==================
 
-- Nothing changed yet.
+- Timezone offsets of whole hours are written without decimals, e.g. ``[-5]``
+  instead of ``[-5.0]``, which some importers could not read
 
 
 0.9.4 (2026-12-05)
