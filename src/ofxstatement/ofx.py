@@ -404,7 +404,7 @@ class OfxWriter(object):
     def buildDateTime(
         self,
         tag: str,
-        dt: Optional[datetime],
+        dt: Optional[Union[date, datetime]],
         skipEmpty: bool = True,
         omitEmptyTime=False,
     ) -> None:
@@ -413,6 +413,9 @@ class OfxWriter(object):
         if dt is None:
             self.buildText(tag, "", skipEmpty)
         else:
+            if not isinstance(dt, datetime):
+                # A plain date has neither a time nor a zone.
+                dt = datetime.combine(dt, time.min)
             utc_offset = dt.utcoffset()
             # A zone may only follow a full time (fields are omitted from the
             # right), so an aware datetime is never shortened, even when its
@@ -443,6 +446,10 @@ class OfxWriter(object):
         else:
             if precision is None:
                 precision = self.default_float_precision
+            if not isinstance(amount, Decimal):
+                # Some plugins set a float or an int. str() gives the shortest
+                # form of a float, without its binary representation error.
+                amount = Decimal(str(amount))
             text = "{0:.{precision}f}".format(amount, precision=precision)
             if amount.is_finite() and Decimal(text) != amount:
                 text = self._unrounded(tag, amount, text)

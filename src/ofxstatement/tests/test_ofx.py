@@ -1,9 +1,10 @@
 import os
+from typing import Any
 from unittest import TestCase, mock
 import xml.dom.minidom
 from decimal import Decimal
 
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 
 from ofxstatement.statement import (
     ACCOUNT_TYPE,
@@ -415,6 +416,22 @@ class ExactAmountsTest(TestCase):
             ofx.OfxWriter(statement).toxml()
             ofx.OfxWriter(self._statement(), exact_amounts=True).toxml()
 
+    def test_float_and_int_amounts_are_accepted(self) -> None:
+        # Not what the annotations ask for, but existing plugins use them.
+        amounts: Any = [-100.1, 7]
+        for exact in (False, True):
+            statement = Statement("BID", "ACCID", "EUR")
+            statement.end_balance = amounts[0]
+            for amount in amounts:
+                statement.lines.append(
+                    StatementLine("1", datetime(2021, 1, 2), "memo", amount)
+                )
+            with self.assertNoLogs("ofxstatement.ofx", "WARNING"):
+                xml = ofx.OfxWriter(statement, exact_amounts=exact).toxml()
+            self.assertIn("<TRNAMT>-100.10</TRNAMT>", xml)
+            self.assertIn("<TRNAMT>7.00</TRNAMT>", xml)
+            self.assertIn("<BALAMT>-100.10</BALAMT>", xml)
+
     def test_exact_amount_without_its_trailing_zeros(self) -> None:
         statement = Statement("BID", "ACCID", "EUR")
         statement.lines.append(
@@ -488,6 +505,17 @@ class DateTimeFormatTest(TestCase):
 
     def test_naive_midnight_is_a_date(self) -> None:
         self.assertEqual(self._dtposted(datetime(2021, 1, 1)), "20210101")
+
+    def test_plain_date_is_accepted(self) -> None:
+        # Not what the annotations ask for, but existing plugins use it.
+        day: Any = date(2021, 1, 1)
+        statement = Statement("BID", "ACCID", "EUR")
+        statement.end_date = day
+        statement.lines.append(StatementLine("1", day, "memo", Decimal("1.00")))
+        xml = ofx.OfxWriter(statement).toxml()
+        self.assertIn("<DTEND>20210101</DTEND>", xml)
+        self.assertIn("<DTPOSTED>20210101</DTPOSTED>", xml)
+        self.assertIn("<DTASOF>20210101000000</DTASOF>", xml)
 
     def test_utc_midnight_keeps_its_time(self) -> None:
         dt = datetime(2021, 1, 1, tzinfo=timezone.utc)
