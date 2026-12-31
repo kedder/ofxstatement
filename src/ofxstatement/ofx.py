@@ -425,7 +425,8 @@ class OfxWriter(object):
             if dt.microsecond or aware:
                 format += f".{(dt.microsecond // 1000):03d}"
             if utc_offset is not None:
-                format += f"[{utc_offset.total_seconds() / 3600}]"
+                # Whole hours have no decimals: [-5], not [-5.0]
+                format += f"[{utc_offset.total_seconds() / 3600:g}]"
             self.buildText(tag, dt.strftime(format))
 
     def buildAmount(
