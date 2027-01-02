@@ -14,6 +14,9 @@ class AbstractStatementParser:
     def parse(self) -> Statement:
         """Parse the input and produce the statement object"""
 
+    def close(self) -> None:
+        """Release any resources held by this parser."""
+
 
 class StatementParser(AbstractStatementParser, Generic[LT]):
     """Abstract statement parser.
@@ -107,3 +110,8 @@ class CsvStatementParser(StatementParser[List[str]]):
             value = self.parse_value(rawvalue, field)
             setattr(stmt_line, field, value)
         return stmt_line
+
+    def close(self) -> None:
+        close = getattr(self.fin, "close", None)
+        if callable(close):
+            close()

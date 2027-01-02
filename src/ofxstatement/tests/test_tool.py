@@ -298,6 +298,41 @@ class ToolTests(unittest.TestCase):
             ["ERROR: Parse error on line 23: Catastrophic error"],
         )
 
+    def test_convert_closes_csv_parser_file(self) -> None:
+        inputfname = os.path.join(self.tmpdir, "input.csv")
+        outputfname = os.path.join(self.tmpdir, "output.ofx")
+        with open(inputfname, "w", encoding="utf-8") as f:
+            f.write('"2026-01-01","Payee","Memo",10.00,"1"\n')
+
+        for fail in (False, True):
+            with self.subTest(fail=fail):
+                fin = open(inputfname, "r", encoding="utf-8")
+                csv_parser = parser.CsvStatementParser(fin)
+                csv_parser.mappings = {
+                    "date": 0,
+                    "payee": 1,
+                    "memo": 2,
+                    "amount": 3,
+                    "id": 4,
+                }
+                if fail:
+                    csv_parser.parse = mock.Mock(  # type: ignore[method-assign]
+                        side_effect=exceptions.ParseError(1, "bad row")
+                    )
+
+                sample_plugin = mock.Mock()
+                sample_plugin.get_parser.return_value = csv_parser
+                with (
+                    mock.patch("ofxstatement.configuration.read", return_value=None),
+                    mock.patch(
+                        "ofxstatement.plugin.get_plugin", return_value=sample_plugin
+                    ),
+                ):
+                    ret = tool.convert(_convert_args(inputfname, outputfname))
+
+                self.assertTrue(fin.closed)
+                self.assertEqual(ret, 2 if fail else 0)
+
     def test_list_plugins_plugins(self) -> None:
         pl1 = mock.Mock(__doc__="Plugin one")
         pl2 = mock.Mock()

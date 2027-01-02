@@ -171,10 +171,15 @@ def convert(args: argparse.Namespace) -> int:
     # process the input and produce output
     parser = p.get_parser(args.input)
     try:
-        statement = parser.parse()
-    except exceptions.ParseError as e:
-        log.error("Parse error on line %s: %s" % (e.lineno, e.message))
-        return 2  # parse error
+        try:
+            statement = parser.parse()
+        except exceptions.ParseError as e:
+            log.error("Parse error on line %s: %s" % (e.lineno, e.message))
+            return 2  # parse error
+    finally:
+        close = getattr(parser, "close", None)
+        if callable(close):
+            close()
 
     # Validate the statement
     try:

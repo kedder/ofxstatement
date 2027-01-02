@@ -26,3 +26,13 @@ class CsvStatementParserTest(TestCase):
         self.assertEqual(len(statement.lines), 2)
         self.assertEqual(statement.lines[0].amount, Decimal("243.32"))
         self.assertEqual(statement.lines[1].payee, "Google")
+
+    def test_close_closes_input_stream(self) -> None:
+        f = io.StringIO("")
+        parser = CsvStatementParser(f)
+        self.assertFalse(f.closed)
+        parser.close()
+        self.assertTrue(f.closed)
+
+        # Non-stream iterables have no close() method.
+        CsvStatementParser([]).close()  # type: ignore[arg-type]
